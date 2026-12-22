@@ -14,7 +14,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:8px
 @media(orientation:landscape){#grade{grid-template-columns:repeat(5,1fr)}}
 button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:10px 14px;background:var(--ac);color:#12262d;font-weight:600}
 .porta{background:var(--door);color:#fff;display:flex;flex-direction:column;justify-content:space-between;text-align:left;border-bottom:8px solid var(--ac)}
-.porta b{font-size:1.6rem;font-weight:900;text-transform:uppercase;overflow-wrap:anywhere}h2,h3,.item>b{text-transform:uppercase}.abas{display:flex;gap:8px;margin:10px 0}.abas button{flex:1;background:transparent;color:inherit;border:2px solid var(--ac)}.abas button.ativa{background:var(--ac);color:#12262d}[hidden]{display:none}html,body,#grade,dialog{overscroll-behavior:none}.porta span{font-size:1.1rem;overflow-wrap:anywhere}.porta.vaga{background:var(--vago);border-color:transparent}
+.porta b{font-size:1.6rem;font-weight:900;text-transform:uppercase;overflow-wrap:anywhere}h2,h3,.item>b{text-transform:uppercase}.abas{display:flex;gap:8px;margin:10px 0}.abas button{flex:1;background:transparent;color:inherit;border:2px solid var(--ac)}.abas button.ativa{background:var(--ac);color:#12262d}[hidden]{display:none}html,body,#grade,dialog{overscroll-behavior:none}.porta span{font-size:1.1rem;overflow-wrap:anywhere}.porta span.quem{font-size:1.7rem;line-height:1.15;font-weight:900;color:#ffd23f}.porta.vaga{background:var(--vago);border-color:transparent}
 dialog{width:min(460px,94vw);max-height:92vh;border:0;border-radius:12px;background:var(--card);color:var(--tx);padding:16px}
 dialog::backdrop{background:#000a}
 label{display:block;margin:8px 0;font-size:.9rem}
@@ -66,7 +66,7 @@ async function grade(){
   try{const l=await api('lista');let nomes={};
   if(pin)try{(await api('admin',{pin})).forEach(k=>nomes[k.id]=k.inquilino)}catch(e){if(/incorreto/.test(e.message)){pin='';guardar('pin','')}}
   $('#grade').innerHTML='';
-  l.forEach(k=>{const b=document.createElement('button');b.className='porta'+(k.ocupada?'':' vaga');b.innerHTML=`<b>${esc(k.nome)}</b><span>${k.ocupada?esc(nomes[k.id]||'Ocupada'):'Vaga'}</span>`;b.onclick=()=>entrar(k);$('#grade').append(b)})}
+  l.forEach(k=>{const b=document.createElement('button');b.className='porta'+(k.ocupada?'':' vaga');b.innerHTML=`<b>${esc(k.nome)}</b><span class="${nomes[k.id]?'quem':''}">${k.ocupada?esc(nomes[k.id]||'Ocupada'):'Vaga'}</span>`;b.onclick=()=>entrar(k);$('#grade').append(b)})}
   catch(e){$('#grade').textContent='Não foi possível carregar. Verifique a internet e o endereço da API.'}}
 async function entrar(k){
   const salva=ler(k.id);
