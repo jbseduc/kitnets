@@ -1,0 +1,100 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Minhas Kitnets</title>
+<meta name="claude:search" content="App de controle de aluguel de kitnets: um quadro por kitnet, acesso com senha, envio de comprovantes e painel do dono.">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icone.png">
+<meta name="theme-color" content="#14495c">
+<style>
+:root{--bg:#e8eeec;--card:#fff;--tx:#12262d;--door:#14495c;--vago:#8aa09f;--ac:#f2b632;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1b20;--card:#172a31;--tx:#e7f0ee;--door:#1d6178;--vago:#40565a;color-scheme:dark}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:16px system-ui,sans-serif;background:var(--bg);color:var(--tx);padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom);display:flex;flex-direction:column}
+header{display:flex;justify-content:space-between;align-items:center;padding:8px 0;gap:8px}h1{font-size:1.2rem;margin:0}
+#grade{flex:1;display:grid;grid-template-columns:repeat(2,1fr);grid-auto-rows:minmax(96px,1fr);gap:8px;padding-bottom:8px;overflow:auto}
+@media(orientation:landscape){#grade{grid-template-columns:repeat(5,1fr)}}
+button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:10px 14px;background:var(--ac);color:#12262d;font-weight:600}
+.porta{background:var(--door);color:#fff;display:flex;flex-direction:column;justify-content:space-between;text-align:left;border-bottom:8px solid var(--ac)}
+.porta b{font-size:1.5rem}.porta.vaga{background:var(--vago);border-color:transparent}
+dialog{width:min(460px,94vw);max-height:92vh;border:0;border-radius:12px;background:var(--card);color:var(--tx);padding:16px}
+dialog::backdrop{background:#000a}
+label{display:block;margin:8px 0;font-size:.9rem}
+input,textarea{display:block;width:100%;font:inherit;padding:9px;border:1px solid var(--vago);border-radius:6px;background:var(--card);color:var(--tx)}
+.linha{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.item{border-top:1px solid var(--vago);padding:10px 0}a{color:inherit}
+</style></head><body>
+<header><h1>Minhas Kitnets</h1><button id="dono">Sou o dono</button></header>
+<main id="grade">Carregando…</main>
+<dialog id="d"><button onclick="d.close()" aria-label="Fechar" style="position:sticky;top:0;float:right;z-index:1">✕ Fechar</button><div id="c"></div><p id="msg" role="status"></p><button onclick="d.close()">Fechar</button></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const API='https://script.google.com/macros/s/AKfycbx59DcMZJFnKX_i7UyT8Ll9-JZNCe2P48ROk-VFuLTaSd5p-Vo5x9IV_rQFY9-zIvCB/exec';
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,m=>'&#'+m.charCodeAt(0)+';');
+const reais=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+let pin='',acesso={},chavePix='suachave@pix.com';
+function aviso(k){const n=String(k.telefone||'').replace(/\D/g,''),t=`Olá, ${k.inquilino}! Lembrete: o aluguel da ${k.nome}, ${reais(k.valor)}, vence dia ${k.dia}.${k.pix?' Chave Pix: '+k.pix:''}`;
+  return 'https://wa.me/'+(n?(n.length<12?'55':'')+n:'')+'?text='+encodeURIComponent(t)}
+function pix(chave,valor){
+  let c=String(chave).trim();if(/^[\d.\-\/]+$/.test(c))c=c.replace(/\D/g,'');
+  const f=(id,v)=>id+String(v.length).padStart(2,'0')+v;
+  let s=f('00','01')+f('26',f('00','br.gov.bcb.pix')+f('01',c))+f('52','0000')+f('53','986')+(valor>0?f('54',Number(valor).toFixed(2)):'')+f('58','BR')+f('59','RECEBEDOR')+f('60','MARABA')+f('62',f('05','***'))+'6304';
+  let r=0xFFFF;for(const x of s){r^=x.charCodeAt(0)<<8;for(let i=0;i<8;i++)r=(r&0x8000?(r<<1)^0x1021:r<<1)&0xFFFF}
+  return s+r.toString(16).toUpperCase().padStart(4,'0')}
+function prazo(dia){const h=new Date();h.setHours(0,0,0,0);const em=m=>new Date(h.getFullYear(),m,Math.min(dia||10,new Date(h.getFullYear(),m+1,0).getDate()));let v=em(h.getMonth());if(v<h)v=em(h.getMonth()+1);const n=Math.round((v-h)/864e5);return n==0?'vence hoje':n==1?'vence amanhã':`vence em ${n} dias`}
+/* Demonstração: dados só na memória */
+const demo=Array.from({length:10},(_,i)=>({id:'k'+(i+1),nome:'Kitnet '+(i+1),valor:450,inquilino:i<7?'Inquilino '+(i+1):'',telefone:'',documento:'',entrada:'',dia:10,haver:0,saldo:0,obs:'',senha:'1234',envios:[]}));
+function falso(a,p){
+  if(a=='lista')return demo.map(k=>({id:k.id,nome:k.nome,ocupada:!!k.inquilino}));
+  demo.forEach(x=>x.pix=chavePix);
+  if(a=='admin'||a=='salvar'||a=='confirmar'||a=='pix'){
+    if(p.pin!='1234')throw Error('PIN incorreto');
+    if(a=='salvar'){let k=demo.find(x=>x.id==p.k.id);if(!k)demo.push(k={id:'k'+Date.now(),envios:[],senha:''});const s=p.k.senha||k.senha;Object.assign(k,p.k,{id:k.id,senha:s})}
+    if(a=='pix'){chavePix=p.chave;demo.forEach(x=>x.pix=chavePix)}
+    if(a=='confirmar')demo.find(x=>x.id==p.id).envios.find(e=>e.id==p.envio).status='Confirmado';
+    return demo}
+  const k=demo.find(x=>x.id==p.id);if(!k||!k.inquilino||p.senha!=k.senha)throw Error('Senha incorreta');
+  if(a=='enviar')k.envios.push({id:String(Date.now()),tipo:p.tipo,mes:new Date().toISOString().slice(0,7),status:'Em análise',url:''});
+  return k}
+async function api(a,p={}){
+  if(!API)return falso(a,p);
+  const r=await(await fetch(API,{method:'POST',body:JSON.stringify({a,...p})})).json();
+  if(r.erro)throw Error(r.erro);return r.ok}
+async function tentar(f){$('#msg').textContent='Aguarde…';try{await f();if($('#msg').textContent=='Aguarde…')$('#msg').textContent=''}catch(e){$('#msg').textContent=e.message}}
+function abrir(html){$('#c').innerHTML=html;$('#msg').textContent='';if(!d.open)d.showModal()}
+async function grade(){
+  try{const l=await api('lista');$('#grade').innerHTML='';
+  l.forEach(k=>{const b=document.createElement('button');b.className='porta'+(k.ocupada?'':' vaga');b.innerHTML=`<b>${esc(k.nome)}</b><span>${k.ocupada?'Ocupada':'Vaga'}</span>`;b.onclick=()=>entrar(k);$('#grade').append(b)})}
+  catch(e){$('#grade').textContent='Não foi possível carregar. Verifique a internet e o endereço da API.'}}
+function entrar(k){
+  if(!k.ocupada)return abrir(`<h2>${esc(k.nome)}</h2><p>Esta kitnet está vaga.</p>`);
+  abrir(`<h2>${esc(k.nome)}</h2><label>Senha<input id="s" type="password"></label><button id="ok">Entrar</button>${API?'':'<p>Demonstração: a senha é 1234.</p>'}`);
+  $('#ok').onclick=()=>tentar(async()=>{acesso={id:k.id,senha:$('#s').value};inquilino(await api('entrar',acesso))})}
+const historico=(k,dono)=>k.envios.slice().reverse().map(e=>`<div class="item">${esc(e.tipo)} de ${esc(e.mes)}: <b>${esc(e.status)}</b> ${dono&&e.url?`<a href="${esc(e.url)}" target="_blank">ver arquivo</a>`:''} ${dono&&e.status!='Confirmado'?`<button data-k="${k.id}" data-e="${esc(e.id)}">Confirmar</button>`:''}</div>`).join('')||'<p>Nenhum comprovante enviado.</p>';
+function inquilino(k){
+  abrir(`<h2>${esc(k.nome)}</h2><p>${esc(k.inquilino)}<br>Aluguel: <b>${reais(k.valor)}</b>, vence dia ${esc(k.dia)}<br>Haver: ${reais(k.haver)} | Saldo devedor: ${reais(k.saldo)}</p>
+  <label>Chave Pix para pagamento<input id="chave" readonly value="${esc(k.pix)}"></label><p>Depois de ler o QR Code, digite no seu banco o valor que vai pagar.</p><button id="copiar">Copiar chave Pix</button> <button id="verqr">Gerar QR Code</button><div id="qr" style="display:none;background:#fff;padding:16px;width:252px;margin:10px auto"></div>
+  <label>Comprovante do aluguel<input type="file" data-t="Aluguel" accept="image/*,application/pdf"></label>
+  <label>Comprovante da luz<input type="file" data-t="Luz" accept="image/*,application/pdf"></label>${historico(k)}`);
+  $('#copiar').onclick=async()=>{const c=$('#chave');c.select();try{await navigator.clipboard.writeText(c.value);$('#msg').textContent='Chave Pix copiada.'}catch(e){$('#msg').textContent=document.execCommand('copy')?'Chave Pix copiada.':'Toque e segure na chave para copiar.'}};
+  $('#verqr').onclick=()=>{if(!k.pix||!window.QRCode)return void($('#msg').textContent='QR Code indisponível. Use a chave Pix.');const q=$('#qr');q.innerHTML='';q.style.display='block';new QRCode(q,{text:pix(k.pix),width:220,height:220,correctLevel:QRCode.CorrectLevel.M})};
+  document.querySelectorAll('[data-t]').forEach(i=>i.onchange=()=>tentar(async()=>{
+    const f=i.files[0];if(!f)return;if(f.size>5e6)throw Error('Arquivo maior que 5 MB. Envie uma foto menor.');
+    const dados=await new Promise(ok=>{const r=new FileReader;r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(f)});
+    inquilino(await api('enviar',{...acesso,tipo:i.dataset.t,mime:f.type,dados}));$('#msg').textContent='Comprovante enviado.'}))}
+$('#dono').onclick=()=>{
+  abrir(`<h2>Área do dono</h2><label>PIN<input id="p" type="password" inputmode="numeric"></label><button id="ok">Entrar</button>${API?'':'<p>Demonstração: o PIN é 1234.</p>'}`);
+  $('#ok').onclick=()=>tentar(async()=>{pin=$('#p').value;painel(await api('admin',{pin}))})};
+function painel(l){
+  abrir(`<h2>Painel</h2><label>Sua chave Pix<input id="minha" value="${esc(l[0]?.pix)}"></label><div class="linha"><button id="gravapix">Salvar chave Pix</button><button id="nova">Cadastrar kitnet</button></div>`+l.map((k,i)=>`<div class="item"><b>${esc(k.nome)}</b> ${esc(k.inquilino||'vaga')} (${reais(k.valor)})<div class="linha"><button data-i="${i}">${k.inquilino?'Editar':'Cadastrar inquilino'}</button>${k.inquilino?`<a href="${esc(aviso(k))}" target="_blank" rel="noopener">Avisar no WhatsApp (${prazo(+k.dia)})</a>`:''}</div>${k.inquilino?historico(k,true):''}</div>`).join(''));
+  $('#gravapix').onclick=()=>tentar(async()=>{painel(await api('pix',{pin,chave:$('#minha').value.trim()}));$('#msg').textContent='Chave Pix salva.'});
+  $('#nova').onclick=()=>ficha({},l);
+  document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>ficha(l[b.dataset.i],l));
+  document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>tentar(async()=>painel(await api('confirmar',{pin,id:b.dataset.k,envio:b.dataset.e}))))}
+const campos=[['nome','Nome da kitnet'],['valor','Valor do aluguel','number'],['inquilino','Nome do inquilino (vazio = vaga)'],['telefone','WhatsApp com DDD','tel'],['documento','Documento'],['entrada','Data de entrada','date'],['dia','Dia do vencimento','number'],['senha','Senha do inquilino (6 ou mais; vazio mantém a atual)'],['haver','Haver','number'],['saldo','Saldo devedor','number'],['obs','Observação']];
+function ficha(k,l){
+  abrir(`<h2>${k.id?'Editar':'Nova kitnet'}</h2>`+campos.map(([n,r,t])=>`<label>${r}<input name="${n}" type="${t||'text'}" step="any" value="${n=='senha'?'':esc(k[n])}"></label>`).join('')+'<div class="linha"><button id="salvar">Salvar</button><button id="volta">Voltar</button></div>');
+  $('#volta').onclick=()=>painel(l);
+  $('#salvar').onclick=()=>tentar(async()=>{const n={id:k.id};document.querySelectorAll('#c input').forEach(i=>n[i.name]=i.value.trim());
+    if(!n.nome)throw Error('Informe o nome da kitnet.');if(n.senha&&n.senha.length<6)throw Error('A senha precisa de 6 ou mais caracteres.');
+    painel(await api('salvar',{pin,k:n}));$('#msg').textContent='Cadastro salvo.';grade()})}
+grade();
+</script></body></html>
