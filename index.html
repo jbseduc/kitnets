@@ -14,7 +14,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:8px
 @media(orientation:landscape){#grade{grid-template-columns:repeat(5,1fr)}}
 button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:10px 14px;background:var(--ac);color:#12262d;font-weight:600}
 .porta{background:var(--door);color:#fff;display:flex;flex-direction:column;justify-content:space-between;text-align:left;border-bottom:8px solid var(--ac)}
-.porta b{font-size:1.6rem;font-weight:900;text-transform:uppercase;overflow-wrap:anywhere}h2,h3,.item>b{text-transform:uppercase}.abas{display:flex;gap:8px;margin:10px 0}.abas button{flex:1;background:transparent;color:inherit;border:2px solid var(--ac)}.abas button.ativa{background:var(--ac);color:#12262d}[hidden]{display:none}.porta.vaga{background:var(--vago);border-color:transparent}
+.porta b{font-size:1.6rem;font-weight:900;text-transform:uppercase;overflow-wrap:anywhere}h2,h3,.item>b{text-transform:uppercase}.abas{display:flex;gap:8px;margin:10px 0}.abas button{flex:1;background:transparent;color:inherit;border:2px solid var(--ac)}.abas button.ativa{background:var(--ac);color:#12262d}[hidden]{display:none}html,body,#grade,dialog{overscroll-behavior:none}.porta span{font-size:1.1rem;overflow-wrap:anywhere}.porta.vaga{background:var(--vago);border-color:transparent}
 dialog{width:min(460px,94vw);max-height:92vh;border:0;border-radius:12px;background:var(--card);color:var(--tx);padding:16px}
 dialog::backdrop{background:#000a}
 label{display:block;margin:8px 0;font-size:.9rem}
@@ -30,7 +30,9 @@ const API='https://script.google.com/macros/s/AKfycbx59DcMZJFnKX_i7UyT8Ll9-JZNCe
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,m=>'&#'+m.charCodeAt(0)+';');
 const reais=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-let pin='',acesso={},chavePix='suachave@pix.com';
+const ler=c=>{try{return localStorage.getItem('kit_'+c)||''}catch(e){return ''}};
+const guardar=(c,v)=>{try{v?localStorage.setItem('kit_'+c,v):localStorage.removeItem('kit_'+c)}catch(e){}};
+let pin=ler('pin'),acesso={},chavePix='suachave@pix.com';
 function aviso(k){const n=String(k.telefone||'').replace(/\D/g,''),t=`Olá, ${k.inquilino}! Lembrete: o aluguel da ${k.nome}, ${reais(k.valor)}, vence dia ${k.dia}.${k.pix?' Chave Pix: '+k.pix:''}`;
   return 'https://wa.me/'+(n?(n.length<12?'55':'')+n:'')+'?text='+encodeURIComponent(t)}
 function pix(chave,valor){
@@ -61,19 +63,25 @@ async function api(a,p={}){
 async function tentar(f){$('#msg').textContent='Aguarde…';try{await f();if($('#msg').textContent=='Aguarde…')$('#msg').textContent=''}catch(e){$('#msg').textContent=e.message}}
 function abrir(html){$('#c').innerHTML=html;$('#msg').textContent='';if(!d.open)d.showModal()}
 async function grade(){
-  try{const l=await api('lista');$('#grade').innerHTML='';
-  l.forEach(k=>{const b=document.createElement('button');b.className='porta'+(k.ocupada?'':' vaga');b.innerHTML=`<b>${esc(k.nome)}</b><span>${k.ocupada?'Ocupada':'Vaga'}</span>`;b.onclick=()=>entrar(k);$('#grade').append(b)})}
+  try{const l=await api('lista');let nomes={};
+  if(pin)try{(await api('admin',{pin})).forEach(k=>nomes[k.id]=k.inquilino)}catch(e){if(/incorreto/.test(e.message)){pin='';guardar('pin','')}}
+  $('#grade').innerHTML='';
+  l.forEach(k=>{const b=document.createElement('button');b.className='porta'+(k.ocupada?'':' vaga');b.innerHTML=`<b>${esc(k.nome)}</b><span>${k.ocupada?esc(nomes[k.id]||'Ocupada'):'Vaga'}</span>`;b.onclick=()=>entrar(k);$('#grade').append(b)})}
   catch(e){$('#grade').textContent='Não foi possível carregar. Verifique a internet e o endereço da API.'}}
-function entrar(k){
+async function entrar(k){
+  const salva=ler(k.id);
+  if(k.ocupada&&salva){abrir(`<h2>${esc(k.nome)}</h2>`);$('#msg').textContent='Aguarde…';
+    try{acesso={id:k.id,senha:salva};return inquilino(await api('entrar',acesso))}catch(e){if(/incorreto/.test(e.message))guardar(k.id,'')}}
   if(!k.ocupada)return abrir(`<h2>${esc(k.nome)}</h2><p>Esta kitnet está vaga.</p>`);
   abrir(`<h2>${esc(k.nome)}</h2><label>Senha<input id="s" type="password"></label><button id="ok">Entrar</button>${API?'':'<p>Demonstração: a senha é 1234.</p>'}`);
-  $('#ok').onclick=()=>tentar(async()=>{acesso={id:k.id,senha:$('#s').value};inquilino(await api('entrar',acesso))})}
+  $('#ok').onclick=()=>tentar(async()=>{acesso={id:k.id,senha:$('#s').value};const x=await api('entrar',acesso);guardar(k.id,acesso.senha);inquilino(x)})}
 const historico=(k,dono)=>k.envios.slice().reverse().map(e=>`<div class="item">${esc(e.tipo)} de ${esc(e.mes)}: <b>${esc(e.status)}</b> ${dono&&e.url?`<a href="${esc(e.url)}" target="_blank">ver arquivo</a>`:''} ${dono&&e.status!='Confirmado'?`<button data-k="${k.id}" data-e="${esc(e.id)}">Confirmar</button>`:''}</div>`).join('')||'<p>Nenhum comprovante enviado.</p>';
 function inquilino(k,aba=0){
   abrir(`<h2>${esc(k.nome)}</h2><div class="abas"><button data-v="0">Pagamento</button><button data-v="1">Comprovantes</button></div><section><p>${esc(k.inquilino)}<br>Aluguel: <b>${reais(k.valor)}</b>, vence dia ${esc(k.dia)}<br>Haver: ${reais(k.haver)} | Saldo devedor: ${reais(k.saldo)}</p>
   <label>Chave Pix para pagamento<input id="chave" readonly value="${esc(k.pix)}"></label><p>Depois de ler o QR Code, digite no seu banco o valor que vai pagar.</p><button id="copiar">Copiar chave Pix</button> <button id="verqr">Gerar QR Code</button><div id="qr" style="display:none;background:#fff;padding:16px;width:252px;margin:10px auto"></div>
   </section><section><label>Comprovante do aluguel<input type="file" data-t="Aluguel" accept="image/*,application/pdf"></label>
-  <label>Comprovante da luz<input type="file" data-t="Luz" accept="image/*,application/pdf"></label>${historico(k)}</section>`);
+  <label>Comprovante da luz<input type="file" data-t="Luz" accept="image/*,application/pdf"></label>${historico(k)}</section><button id="sair">Sair (esquecer senha)</button>`);
+  $('#sair').onclick=()=>{guardar(acesso.id,'');d.close()};
   const ver=n=>{document.querySelectorAll('#c section').forEach((x,i)=>x.hidden=i!=n);document.querySelectorAll('[data-v]').forEach((b,i)=>b.className=i==n?'ativa':'')};
   document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>ver(+b.dataset.v));ver(aba);
   $('#copiar').onclick=async()=>{const c=$('#chave');c.select();try{await navigator.clipboard.writeText(c.value);$('#msg').textContent='Chave Pix copiada.'}catch(e){$('#msg').textContent=document.execCommand('copy')?'Chave Pix copiada.':'Toque e segure na chave para copiar.'}};
@@ -83,12 +91,14 @@ function inquilino(k,aba=0){
     const dados=await new Promise(ok=>{const r=new FileReader;r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(f)});
     inquilino(await api('enviar',{...acesso,tipo:i.dataset.t,mime:f.type,dados}),1);$('#msg').textContent='Comprovante enviado.'}))}
 $('#dono').onclick=()=>{
+  if(pin){abrir('<h2>Painel</h2>');return void tentar(async()=>painel(await api('admin',{pin})))}
   abrir(`<h2>Área do dono</h2><label>PIN<input id="p" type="password" inputmode="numeric"></label><button id="ok">Entrar</button>${API?'':'<p>Demonstração: o PIN é 1234.</p>'}`);
-  $('#ok').onclick=()=>tentar(async()=>{pin=$('#p').value;painel(await api('admin',{pin}))})};
+  $('#ok').onclick=()=>tentar(async()=>{pin=$('#p').value;const x=await api('admin',{pin});guardar('pin',pin);painel(x);grade()})};
 function painel(l,aba=0){
   const comp=l.filter(k=>k.inquilino&&k.envios.length).map(k=>`<h3>${esc(k.nome)}</h3>${historico(k,true)}`).join('')||'<p>Nenhum comprovante enviado.</p>';
   const lista=`<label>Sua chave Pix<input id="minha" value="${esc(l[0]?.pix)}"></label><button id="gravapix">Salvar chave Pix</button>`+l.map((k,i)=>`<div class="item"><b>${esc(k.nome)}</b><br>${esc(k.inquilino||'vaga')} (${reais(k.valor)})<div class="linha"><button data-i="${i}">Editar ${esc(k.nome)}</button>${k.inquilino?`<a href="${esc(aviso(k))}" target="_blank" rel="noopener">Avisar no WhatsApp (${prazo(+k.dia)})</a>`:''}</div></div>`).join('')+'<div class="linha"><button id="nova">+ Criar outra kitnet (extra)</button></div>';
-  abrir(`<h2>Painel</h2><div class="abas"><button id="ak" class="${aba?'':'ativa'}">Kitnets</button><button id="ac" class="${aba?'ativa':''}">Comprovantes</button></div>`+(aba?comp:lista));
+  abrir(`<h2>Painel</h2><div class="abas"><button id="ak" class="${aba?'':'ativa'}">Kitnets</button><button id="ac" class="${aba?'ativa':''}">Comprovantes</button></div>`+(aba?comp:lista)+'<div class="linha"><button id="sairdono">Sair (esquecer PIN)</button></div>');
+  $('#sairdono').onclick=()=>{pin='';guardar('pin','');d.close();grade()};
   $('#ak').onclick=()=>painel(l);$('#ac').onclick=()=>painel(l,1);
   if(!aba){
     $('#gravapix').onclick=()=>tentar(async()=>{painel(await api('pix',{pin,chave:$('#minha').value.trim()}));$('#msg').textContent='Chave Pix salva.'});
